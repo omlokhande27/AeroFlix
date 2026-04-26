@@ -1,15 +1,54 @@
 'use client'
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 
 interface HeroSearchProps {
   onSearch: () => void
+  compact?: boolean
 }
 
-export default function HeroSearch({ onSearch }: HeroSearchProps) {
+const GLOBAL_AIRPORTS = [
+  { city: 'Delhi', code: 'DEL', airport: 'Indira Gandhi Intl.', country: 'India' },
+  { city: 'Mumbai', code: 'BOM', airport: 'Chhatrapati Shivaji Intl.', country: 'India' },
+  { city: 'Bengaluru', code: 'BLR', airport: 'Kempegowda Intl.', country: 'India' },
+  { city: 'Chennai', code: 'MAA', airport: 'Chennai Intl.', country: 'India' },
+  { city: 'Hyderabad', code: 'HYD', airport: 'Rajiv Gandhi Intl.', country: 'India' },
+  { city: 'Kolkata', code: 'CCU', airport: 'Netaji Subhash Intl.', country: 'India' },
+  { city: 'Ahmedabad', code: 'AMD', airport: 'Sardar Vallabhbhai Patel Intl.', country: 'India' },
+  { city: 'Pune', code: 'PNQ', airport: 'Pune Intl.', country: 'India' },
+  { city: 'Dubai', code: 'DXB', airport: 'Dubai Intl.', country: 'UAE' },
+  { city: 'London', code: 'LHR', airport: 'Heathrow', country: 'UK' },
+  { city: 'Singapore', code: 'SIN', airport: 'Changi', country: 'Singapore' },
+  { city: 'Bangkok', code: 'BKK', airport: 'Suvarnabhumi', country: 'Thailand' },
+  { city: 'New York', code: 'JFK', airport: 'John F. Kennedy Intl.', country: 'USA' },
+  { city: 'Paris', code: 'CDG', airport: 'Charles de Gaulle', country: 'France' },
+  { city: 'Tokyo', code: 'HND', airport: 'Haneda', country: 'Japan' },
+  { city: 'Sydney', code: 'SYD', airport: 'Sydney Kingsford Smith', country: 'Australia' },
+  { city: 'Frankfurt', code: 'FRA', airport: 'Frankfurt am Main', country: 'Germany' },
+  { city: 'Amsterdam', code: 'AMS', airport: 'Schiphol', country: 'Netherlands' },
+  { city: 'Toronto', code: 'YYZ', airport: 'Toronto Pearson Intl.', country: 'Canada' },
+  { city: 'Hong Kong', code: 'HKG', airport: 'Hong Kong Intl.', country: 'Hong Kong' },
+  { city: 'Kuala Lumpur', code: 'KUL', airport: 'Kuala Lumpur Intl.', country: 'Malaysia' },
+  { city: 'Bali', code: 'DPS', airport: 'Ngurah Rai Intl.', country: 'Indonesia' },
+  { city: 'Doha', code: 'DOH', airport: 'Hamad Intl.', country: 'Qatar' },
+  { city: 'Istanbul', code: 'IST', airport: 'Istanbul Intl.', country: 'Turkey' },
+  { city: 'Seoul', code: 'ICN', airport: 'Incheon Intl.', country: 'South Korea' },
+]
+
+export default function HeroSearch({ onSearch, compact = false }: HeroSearchProps) {
   const [tripType, setTripType] = useState('one-way')
-  const [from, setFrom] = useState({ city: 'Delhi', code: 'DEL', airport: 'Indira Gandhi Intl.' })
-  const [to, setTo] = useState({ city: '', code: '', airport: '' })
+  
+  const [fromInput, setFromInput] = useState('Delhi')
   const [toInput, setToInput] = useState('')
+  
+  const [fromObj, setFromObj] = useState(GLOBAL_AIRPORTS[0])
+  const [toObj, setToObj] = useState<{city: string; code: string; airport: string; country: string} | null>(null)
+  
+  const [showFromSuggestions, setShowFromSuggestions] = useState(false)
+  const [showToSuggestions, setShowToSuggestions] = useState(false)
+  
+  const fromRef = useRef<HTMLDivElement>(null)
+  const toRef = useRef<HTMLDivElement>(null)
+
   const [depDate] = useState('26 Apr \'26')
   const [depDay] = useState('Sunday')
   const [travellers, setTravellers] = useState({ adults: 1, children: 0, infants: 0 })
@@ -20,32 +59,39 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
 
   const totalTrav = travellers.adults + travellers.children + travellers.infants
 
-  const AIRPORTS: Record<string, { code: string; airport: string }> = {
-    'Mumbai': { code: 'BOM', airport: 'Chhatrapati Shivaji Intl.' },
-    'Bengaluru': { code: 'BLR', airport: 'Kempegowda Intl.' },
-    'Chennai': { code: 'MAA', airport: 'Chennai Intl.' },
-    'Hyderabad': { code: 'HYD', airport: 'Rajiv Gandhi Intl.' },
-    'Kolkata': { code: 'CCU', airport: 'Netaji Subhash Intl.' },
-    'Dubai': { code: 'DXB', airport: 'Dubai Intl.' },
-    'London': { code: 'LHR', airport: 'Heathrow' },
-    'Singapore': { code: 'SIN', airport: 'Changi' },
-    'Bangkok': { code: 'BKK', airport: 'Suvarnabhumi' },
-  }
+  // Close dropdowns when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (fromRef.current && !fromRef.current.contains(event.target as Node)) setShowFromSuggestions(false)
+      if (toRef.current && !toRef.current.contains(event.target as Node)) setShowToSuggestions(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
-  const handleToChange = (val: string) => {
-    setToInput(val)
-    const match = Object.entries(AIRPORTS).find(([city]) => city.toLowerCase() === val.toLowerCase())
-    if (match) setTo({ city: match[0], code: match[1].code, airport: match[1].airport })
-    else setTo({ city: val, code: '', airport: '' })
-  }
+  const filteredFrom = GLOBAL_AIRPORTS.filter(a => 
+    a.city.toLowerCase().includes(fromInput.toLowerCase()) || 
+    a.code.toLowerCase().includes(fromInput.toLowerCase()) ||
+    a.country.toLowerCase().includes(fromInput.toLowerCase())
+  ).slice(0, 6)
+  
+  const filteredTo = GLOBAL_AIRPORTS.filter(a => 
+    a.city.toLowerCase().includes(toInput.toLowerCase()) || 
+    a.code.toLowerCase().includes(toInput.toLowerCase()) ||
+    a.country.toLowerCase().includes(toInput.toLowerCase())
+  ).slice(0, 6)
 
   const handleSwap = () => {
     setSwapRotation(prev => prev + 180)
-    const oldFrom = { ...from }
-    if (to.city) {
-      setFrom({ city: to.city, code: to.code, airport: to.airport })
-      setTo({ city: oldFrom.city, code: oldFrom.code, airport: oldFrom.airport })
-      setToInput(oldFrom.city)
+    const oldFromInput = fromInput
+    const oldFromObj = { ...fromObj }
+    
+    if (toObj) {
+      setFromInput(toInput)
+      setFromObj({ ...toObj })
+      
+      setToInput(oldFromInput)
+      setToObj(oldFromObj)
     }
   }
 
@@ -55,22 +101,28 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
 
   return (
     <section style={{
-      width: '100%', minHeight: 420, position: 'relative',
-      background: `linear-gradient(to bottom, rgba(6,9,26,0.3), rgba(6,9,26,0.85)), url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?w=1600&q=80') center/cover no-repeat`,
+      width: '100%', minHeight: compact ? 'auto' : 420, position: 'relative',
+      background: compact 
+        ? '#0A0F1E' 
+        : `linear-gradient(to bottom, rgba(6,9,26,0.3), rgba(6,9,26,0.85)), url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?w=1600&q=80') center/cover no-repeat`,
       display: 'flex', flexDirection: 'column', alignItems: 'center',
-      padding: '48px 16px 64px',
+      padding: compact ? '32px 16px' : '48px 16px 64px',
     }}>
-      <h1 style={{ color: '#fff', fontSize: 42, fontWeight: 700, textAlign: 'center', margin: 0 }}>
-        Where will you fly next?
-      </h1>
-      <p style={{ color: '#9CA3AF', fontSize: 16, textAlign: 'center', marginTop: 8, marginBottom: 24 }}>
-        Search 500+ airlines. Best fares. Zero hidden fees.
-      </p>
+      {!compact && (
+        <>
+          <h1 style={{ color: '#fff', fontSize: 42, fontWeight: 700, textAlign: 'center', margin: 0 }}>
+            Where will you fly next?
+          </h1>
+          <p style={{ color: '#9CA3AF', fontSize: 16, textAlign: 'center', marginTop: 8, marginBottom: 24 }}>
+            Search 500+ airlines. Best fares. Zero hidden fees.
+          </p>
+        </>
+      )}
 
       {/* Search Card */}
       <div style={{
         background: '#fff', borderRadius: 20, maxWidth: 900, width: '100%',
-        padding: 32, boxShadow: '0 12px 48px rgba(0,0,0,0.15)',
+        padding: compact ? 24 : 32, boxShadow: '0 12px 48px rgba(0,0,0,0.15)',
       }}>
         {/* Trip Type */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}>
@@ -90,14 +142,41 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
 
         {/* Input Fields Row */}
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20, alignItems: 'center' }}>
+          
           {/* FROM */}
-          <div style={{ flex: '1 1 160px', padding: 12, border: '1px solid #E5E7EB', borderRadius: 10 }}>
-            <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="#0057FF"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0011.5 2 1.5 1.5 0 0010 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
-              From
+          <div ref={fromRef} style={{ flex: '1 1 160px', position: 'relative' }}>
+            <div style={{ padding: 12, border: '1px solid #E5E7EB', borderRadius: 10, background: '#fff' }}>
+              <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#0057FF"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0011.5 2 1.5 1.5 0 0010 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                From
+              </div>
+              <input 
+                value={fromInput} 
+                onChange={e => { setFromInput(e.target.value); setShowFromSuggestions(true) }}
+                onFocus={() => setShowFromSuggestions(true)}
+                placeholder="Origin" 
+                style={{
+                  fontSize: 20, fontWeight: 700, color: '#1A1A2E', border: 'none', outline: 'none',
+                  width: '100%', background: 'transparent',
+                }} 
+              />
+              <div style={{ fontSize: 12, color: '#6B7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {fromObj ? `${fromObj.code}, ${fromObj.airport}` : 'Select origin'}
+              </div>
             </div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#1A1A2E' }}>{from.city}</div>
-            <div style={{ fontSize: 12, color: '#6B7280' }}>{from.code}, {from.airport}</div>
+            {showFromSuggestions && filteredFrom.length > 0 && (
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 8, background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, boxShadow: '0 10px 25px rgba(0,0,0,0.1)', zIndex: 50, overflow: 'hidden' }}>
+                {filteredFrom.map(a => (
+                  <div key={a.code} onClick={() => { setFromInput(a.city); setFromObj(a); setShowFromSuggestions(false) }} style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: '1px solid #F3F4F6' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: '#1A1A2E' }}>{a.city}, {a.country}</span>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: '#0057FF' }}>{a.code}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#6B7280' }}>{a.airport}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* SWAP */}
@@ -109,17 +188,39 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
           }}>⇄</button>
 
           {/* TO */}
-          <div style={{ flex: '1 1 160px', padding: 12, border: '1px solid #E5E7EB', borderRadius: 10 }}>
-            <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="#0057FF"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0011.5 2 1.5 1.5 0 0010 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" transform="rotate(180 12 12)"/></svg>
-              To
+          <div ref={toRef} style={{ flex: '1 1 160px', position: 'relative' }}>
+            <div style={{ padding: 12, border: '1px solid #E5E7EB', borderRadius: 10, background: '#fff' }}>
+              <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#0057FF"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0011.5 2 1.5 1.5 0 0010 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" transform="rotate(180 12 12)"/></svg>
+                To
+              </div>
+              <input 
+                value={toInput} 
+                onChange={e => { setToInput(e.target.value); setShowToSuggestions(true) }}
+                onFocus={() => setShowToSuggestions(true)}
+                placeholder="Where to?" 
+                style={{
+                  fontSize: 20, fontWeight: 700, color: '#1A1A2E', border: 'none', outline: 'none',
+                  width: '100%', background: 'transparent',
+                }} 
+              />
+              <div style={{ fontSize: 12, color: '#6B7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {toObj ? `${toObj.code}, ${toObj.airport}` : 'Select destination'}
+              </div>
             </div>
-            <input value={toInput} onChange={e => handleToChange(e.target.value)}
-              placeholder="Where to?" style={{
-                fontSize: 20, fontWeight: 700, color: '#1A1A2E', border: 'none', outline: 'none',
-                width: '100%', background: 'transparent',
-              }} />
-            {to.code && <div style={{ fontSize: 12, color: '#6B7280' }}>{to.code}, {to.airport}</div>}
+            {showToSuggestions && filteredTo.length > 0 && (
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 8, background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, boxShadow: '0 10px 25px rgba(0,0,0,0.1)', zIndex: 50, overflow: 'hidden' }}>
+                {filteredTo.map(a => (
+                  <div key={a.code} onClick={() => { setToInput(a.city); setToObj(a); setShowToSuggestions(false) }} style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: '1px solid #F3F4F6' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: '#1A1A2E' }}>{a.city}, {a.country}</span>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: '#0057FF' }}>{a.code}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#6B7280' }}>{a.airport}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* DATE */}
@@ -147,7 +248,7 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
               <div onClick={e => e.stopPropagation()} style={{
                 position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff',
                 borderRadius: 16, boxShadow: '0 8px 32px rgba(0,0,0,0.15)', padding: 20,
-                zIndex: 50, minWidth: 260,
+                zIndex: 50, minWidth: 260, marginTop: 8
               }}>
                 {([
                   { label: 'Adults (18+)', key: 'adults' as const },
@@ -216,20 +317,22 @@ export default function HeroSearch({ onSearch }: HeroSearchProps) {
       </div>
 
       {/* Trust Stats */}
-      <div style={{
-        display: 'flex', gap: 24, marginTop: 32, flexWrap: 'wrap', justifyContent: 'center',
-      }}>
-        {[
-          { icon: '✈️', text: '500+ Airlines' },
-          { icon: '🌍', text: '190+ Countries' },
-          { icon: '💰', text: 'Best Price Guarantee' },
-          { icon: '⭐', text: '4.8 / 5 (2M+ Reviews)' },
-        ].map(s => (
-          <span key={s.text} style={{ color: '#fff', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: '#00CFFF' }}>{s.icon}</span> {s.text}
-          </span>
-        ))}
-      </div>
+      {!compact && (
+        <div style={{
+          display: 'flex', gap: 24, marginTop: 32, flexWrap: 'wrap', justifyContent: 'center',
+        }}>
+          {[
+            { icon: '✈️', text: '500+ Airlines' },
+            { icon: '🌍', text: '190+ Countries' },
+            { icon: '💰', text: 'Best Price Guarantee' },
+            { icon: '⭐', text: '4.8 / 5 (2M+ Reviews)' },
+          ].map(s => (
+            <span key={s.text} style={{ color: '#fff', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ color: '#00CFFF' }}>{s.icon}</span> {s.text}
+            </span>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

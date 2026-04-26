@@ -1,300 +1,202 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { supabase } from '@/lib/supabase'
+import { useRouter } from 'next/navigation'
+import { motion, AnimatePresence } from 'framer-motion'
+import type { Flight } from '@/app/book/search/page'
 
-export interface Flight {
-  id: number; airline: string; logo: string; flightNo: string
-  depTime: string; depCode: string; arrTime: string; arrCode: string
-  duration: string; stops: string; stopCode?: string
-  baggage: string; price: number; refundable: boolean
-  meal: string; cancellation: string
+interface Props {
+  flights: Flight[]
 }
 
-const FALLBACK_FLIGHTS: Flight[] = [
-  { id:1, airline:'IndiGo', logo:'6E', flightNo:'6E-204', depTime:'06:15', depCode:'DEL', arrTime:'08:30', arrCode:'BLR', duration:'2h 15m', stops:'Non-stop', baggage:'15kg + 7kg', price:3299, refundable:true, meal:'₹250 add-on', cancellation:'₹1,500 fee before 24h' },
-  { id:2, airline:'Air India', logo:'AI', flightNo:'AI-505', depTime:'07:00', depCode:'DEL', arrTime:'09:45', arrCode:'BLR', duration:'2h 45m', stops:'Non-stop', baggage:'25kg + 7kg', price:4100, refundable:true, meal:'Included', cancellation:'₹2,000 fee before 24h' },
-  { id:3, airline:'Vistara', logo:'UK', flightNo:'UK-850', depTime:'09:20', depCode:'DEL', arrTime:'12:30', arrCode:'BLR', duration:'3h 10m', stops:'1 Stop', stopCode:'BOM', baggage:'20kg + 7kg', price:4800, refundable:true, meal:'Included', cancellation:'₹1,800 fee before 24h' },
-  { id:4, airline:'SpiceJet', logo:'SG', flightNo:'SG-161', depTime:'11:00', depCode:'DEL', arrTime:'13:05', arrCode:'BLR', duration:'2h 05m', stops:'Non-stop', baggage:'15kg + 7kg', price:2999, refundable:false, meal:'₹250 add-on', cancellation:'₹1,500 fee before 24h' },
-  { id:5, airline:'Akasa', logo:'QP', flightNo:'QP-1302', depTime:'14:30', depCode:'DEL', arrTime:'16:40', arrCode:'BLR', duration:'2h 10m', stops:'Non-stop', baggage:'15kg + 7kg', price:3100, refundable:true, meal:'₹200 add-on', cancellation:'₹1,200 fee before 24h' },
-  { id:6, airline:'IndiGo', logo:'6E', flightNo:'6E-988', depTime:'18:00', depCode:'DEL', arrTime:'20:15', arrCode:'BLR', duration:'2h 15m', stops:'Non-stop', baggage:'15kg + 7kg', price:3450, refundable:true, meal:'₹250 add-on', cancellation:'₹1,500 fee before 24h' },
-]
-
-const AIRLINES_FILTER = [
-  { name: 'IndiGo', from: 3299 }, { name: 'Air India', from: 4100 },
-  { name: 'Vistara', from: 4800 }, { name: 'SpiceJet', from: 2999 },
-  { name: 'Akasa', from: 3100 },
-]
-
-interface Props { onSelect: (f: Flight) => void }
-
-export default function FlightResults({ onSelect }: Props) {
+export default function FlightResults({ flights }: Props) {
+  const router = useRouter()
   const [loading, setLoading] = useState(true)
-  const [flights, setFlights] = useState<Flight[]>([])
   const [expandedId, setExpandedId] = useState<number | null>(null)
-  const [sort, setSort] = useState('Cheapest')
-  const [stopFilter, setStopFilter] = useState<string[]>([])
-  const [airlineFilter, setAirlineFilter] = useState<string[]>([])
-  const [timeFilter, setTimeFilter] = useState<string[]>([])
+  const [alerts, setAlerts] = useState<Record<number, boolean>>({})
 
   useEffect(() => {
-    async function fetchFlights() {
-      try {
-        const { data, error } = await supabase
-          .from('flights')
-          .select('*')
-          .order('price', { ascending: true })
-
-        if (error || !data || data.length === 0) {
-          console.log('Using fallback flight data:', error?.message)
-          setFlights(FALLBACK_FLIGHTS)
-        } else {
-          // Map snake_case DB columns to camelCase interface
-          setFlights(data.map((f: Record<string, unknown>) => ({
-            id: f.id as number,
-            airline: f.airline as string,
-            logo: f.logo as string,
-            flightNo: (f.flight_no as string) || '',
-            depTime: (f.dep_time as string) || '',
-            depCode: (f.dep_code as string) || '',
-            arrTime: (f.arr_time as string) || '',
-            arrCode: (f.arr_code as string) || '',
-            duration: (f.duration as string) || '',
-            stops: (f.stops as string) || '',
-            stopCode: (f.stop_code as string) || undefined,
-            baggage: (f.baggage as string) || '',
-            price: f.price as number,
-            refundable: f.refundable as boolean,
-            meal: (f.meal as string) || '',
-            cancellation: (f.cancellation as string) || '',
-          })))
-        }
-      } catch {
-        console.log('Supabase unreachable, using fallback data')
-        setFlights(FALLBACK_FLIGHTS)
-      }
-      setLoading(false)
-    }
-    fetchFlights()
+    // Show skeletons for 1.5s on mount
+    const timer = setTimeout(() => setLoading(false), 1500)
+    return () => clearTimeout(timer)
   }, [])
 
-  const toggleFilter = (arr: string[], val: string, setter: (v: string[]) => void) => {
-    setter(arr.includes(val) ? arr.filter(v => v !== val) : [...arr, val])
+  const toggleAlert = (e: React.MouseEvent, id: number) => {
+    e.stopPropagation()
+    setAlerts(prev => ({ ...prev, [id]: !prev[id] }))
   }
 
-  const clearFilters = () => { setStopFilter([]); setAirlineFilter([]); setTimeFilter([]) }
+  const handleSelect = (f: Flight, fareClass: string, priceOffset: number) => {
+    const finalPrice = f.price + priceOffset
+    const p = new URLSearchParams({
+      fn: f.flightNo, airline: f.airline, fromCode: f.depCode, toCode: f.arrCode,
+      price: String(finalPrice), cabin: fareClass,
+    })
+    router.push(`/book/booking?${p.toString()}`)
+  }
 
-  let filtered = flights.filter(f => {
-    if (stopFilter.length) {
-      if (stopFilter.includes('Non-stop') && f.stops !== 'Non-stop') return false
-      if (stopFilter.includes('1 Stop') && !f.stops.includes('1 Stop')) return false
-    }
-    if (airlineFilter.length && !airlineFilter.includes(f.airline)) return false
-    if (timeFilter.length) {
-      const h = parseInt(f.depTime.split(':')[0])
-      const period = h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : h < 22 ? 'Evening' : 'Night'
-      if (!timeFilter.includes(period)) return false
-    }
-    return true
-  })
-
-  if (sort === 'Cheapest') filtered.sort((a, b) => a.price - b.price)
-  else if (sort === 'Fastest') filtered.sort((a, b) => a.duration.localeCompare(b.duration))
-  else if (sort === 'Departure') filtered.sort((a, b) => a.depTime.localeCompare(b.depTime))
-  else if (sort === 'Arrival') filtered.sort((a, b) => a.arrTime.localeCompare(b.arrTime))
-
-  const seatGrid = () => {
-    const seats = ['green','green','gray','green','gray','green','green','green','gray','green','green','green','green','gray','green','green','green','green']
+  if (loading) {
     return (
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(6,1fr)', gap:4, maxWidth:120 }}>
-        {seats.map((c, i) => (
-          <div key={i} style={{ width:14, height:14, borderRadius:'50%', background: c === 'green' ? '#00C48C' : '#D1D5DB' }} />
+      <div className="space-y-4">
+        {[1, 2, 3].map(i => (
+          <div key={i} className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 animate-pulse flex flex-col md:flex-row gap-6 items-center">
+             <div className="h-12 w-12 bg-gray-100 rounded-xl shrink-0"></div>
+             <div className="flex-1 space-y-4 w-full">
+               <div className="h-4 bg-gray-100 rounded-full w-1/4"></div>
+               <div className="h-3 bg-gray-100 rounded-full w-3/4"></div>
+             </div>
+             <div className="w-24 space-y-3 shrink-0">
+               <div className="h-6 bg-gray-100 rounded-full w-full"></div>
+               <div className="h-8 bg-gray-100 rounded-xl w-full"></div>
+             </div>
+          </div>
         ))}
       </div>
     )
   }
 
-  if (loading) {
+  if (flights.length === 0) {
     return (
-      <section id="results" style={{ padding: '48px 24px', maxWidth: 1200, margin: '0 auto' }}>
-        <div style={{ display: 'flex', gap: 24 }}>
-          <div className="hidden md:block" style={{ width: 260, flexShrink: 0 }}>
-            {[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 80, marginBottom: 16 }} />)}
-          </div>
-          <div style={{ flex: 1 }}>
-            {[1,2,3,4].map(i => <div key={i} className="skeleton" style={{ height: 100, marginBottom: 16 }} />)}
-          </div>
-        </div>
-      </section>
+      <div className="bg-white rounded-2xl p-16 text-center shadow-sm border border-gray-100">
+        <div className="text-5xl mb-6 opacity-80">✈️</div>
+        <h3 className="text-xl font-black text-[#0A0F1E] mb-2">No flights match your filters</h3>
+        <p className="text-gray-500 font-medium">Try adjusting your sidebar filters or picking another date.</p>
+      </div>
     )
   }
 
   return (
-    <section id="results" className="fade-in-up" style={{ padding: '48px 24px', maxWidth: 1200, margin: '0 auto' }}>
-      <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start' }}>
-        {/* LEFT SIDEBAR */}
-        <aside className="hidden md:block" style={{
-          width: 260, flexShrink: 0, position: 'sticky', top: 80,
-          background: '#fff', borderRadius: 16, border: '1px solid #E5E7EB', padding: 20,
-        }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 16, color: '#1A1A2E' }}>Filter Results</h3>
-
-          {/* Stops */}
-          <div style={{ marginBottom: 20 }}>
-            <p style={{ fontSize: 13, fontWeight: 600, color: '#6B7280', marginBottom: 8 }}>Stops</p>
-            {['Non-stop', '1 Stop', '2+ Stops'].map(s => (
-              <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#1A1A2E', marginBottom: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={stopFilter.includes(s)} onChange={() => toggleFilter(stopFilter, s, setStopFilter)} />
-                {s}
-              </label>
-            ))}
-          </div>
-
-          {/* Departure Time */}
-          <div style={{ marginBottom: 20 }}>
-            <p style={{ fontSize: 13, fontWeight: 600, color: '#6B7280', marginBottom: 8 }}>Departure Time</p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              {[
-                { icon: '🌅', label: 'Morning', sub: '6am–12pm' },
-                { icon: '☀️', label: 'Afternoon', sub: '12–6pm' },
-                { icon: '🌆', label: 'Evening', sub: '6–10pm' },
-                { icon: '🌙', label: 'Night', sub: '10pm–6am' },
-              ].map(t => (
-                <button key={t.label} onClick={() => toggleFilter(timeFilter, t.label, setTimeFilter)} style={{
-                  padding: '8px 6px', borderRadius: 8, fontSize: 11, textAlign: 'center',
-                  border: timeFilter.includes(t.label) ? '2px solid #0057FF' : '1px solid #E5E7EB',
-                  background: timeFilter.includes(t.label) ? '#EBF0FF' : '#fff', cursor: 'pointer',
-                }}>
-                  {t.icon}<br />{t.label}<br /><span style={{ color: '#9CA3AF', fontSize: 10 }}>{t.sub}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Airlines */}
-          <div style={{ marginBottom: 20 }}>
-            <p style={{ fontSize: 13, fontWeight: 600, color: '#6B7280', marginBottom: 8 }}>Airlines</p>
-            {AIRLINES_FILTER.map(a => (
-              <label key={a.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, color: '#1A1A2E', marginBottom: 6, cursor: 'pointer' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input type="checkbox" checked={airlineFilter.includes(a.name)} onChange={() => toggleFilter(airlineFilter, a.name, setAirlineFilter)} />
-                  {a.name}
-                </span>
-                <span style={{ fontSize: 11, color: '#6B7280' }}>from ₹{a.from.toLocaleString()}</span>
-              </label>
-            ))}
-          </div>
-
-          <button onClick={clearFilters} style={{
-            background: 'none', border: 'none', color: '#0057FF', fontSize: 13,
-            cursor: 'pointer', textDecoration: 'underline',
-          }}>Clear All Filters</button>
-        </aside>
-
-        {/* RIGHT PANEL */}
-        <div style={{ flex: 1 }}>
-          {/* Top bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
-            <p style={{ fontSize: 14, color: '#6B7280' }}>{filtered.length} flights found: Delhi → Bengaluru</p>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {['Cheapest', 'Fastest', 'Departure', 'Arrival'].map(s => (
-                <button key={s} onClick={() => setSort(s)} style={{
-                  padding: '6px 14px', borderRadius: 50, fontSize: 12,
-                  border: sort === s ? 'none' : '1px solid #D1D5DB',
-                  background: sort === s ? '#0057FF' : 'transparent',
-                  color: sort === s ? '#fff' : '#6B7280', cursor: 'pointer',
-                }}>{s}</button>
-              ))}
-            </div>
-          </div>
-
-          {/* Flight Cards */}
-          {filtered.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '64px 0' }}>
-              <div style={{ fontSize: 48, color: '#D1D5DB', marginBottom: 16 }}>✈️</div>
-              <p style={{ fontSize: 18, fontWeight: 600, color: '#1A1A2E', marginBottom: 8 }}>No flights match your filters</p>
-              <button onClick={clearFilters} style={{ background: 'none', border: 'none', color: '#0057FF', fontSize: 14, cursor: 'pointer', textDecoration: 'underline' }}>
-                Try adjusting the filters
-              </button>
-            </div>
-          ) : filtered.map(f => (
-            <div key={f.id} style={{
-              background: '#fff', borderRadius: 12, border: '0.5px solid #E5E7EB',
-              marginBottom: 12, transition: 'all 0.25s', cursor: 'pointer',
-            }}
-              onMouseEnter={e => { (e.currentTarget).style.borderColor = '#0057FF'; (e.currentTarget).style.transform = 'translateY(-2px)'; (e.currentTarget).style.boxShadow = '0 4px 16px rgba(0,87,255,0.1)' }}
-              onMouseLeave={e => { (e.currentTarget).style.borderColor = '#E5E7EB'; (e.currentTarget).style.transform = 'translateY(0)'; (e.currentTarget).style.boxShadow = 'none' }}
+    <div className="space-y-4">
+      {flights.map(f => (
+        <div key={f.id} className={`bg-white rounded-2xl shadow-sm border overflow-hidden transition-all duration-300 ${expandedId === f.id ? 'border-[#2563EB] shadow-md' : 'border-gray-200 hover:border-[#2563EB] hover:shadow-md'}`}>
+          <div className="p-5 relative cursor-pointer" onClick={() => setExpandedId(expandedId === f.id ? null : f.id)}>
+            
+            {/* Alert Bell */}
+            <button 
+              onClick={(e) => toggleAlert(e, f.id)} 
+              className={`absolute top-4 right-4 transition-colors z-10 ${alerts[f.id] ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400'}`}
+              title="Set Price Alert"
             >
-              <div onClick={() => setExpandedId(expandedId === f.id ? null : f.id)}
-                style={{ padding: '16px 24px', display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
-                {/* Airline */}
-                <div style={{ minWidth: 80 }}>
-                  <div style={{
-                    width: 40, height: 40, borderRadius: 8, background: '#EBF0FF',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 14, fontWeight: 700, color: '#0057FF', marginBottom: 4,
-                  }}>{f.logo}</div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#1A1A2E' }}>{f.airline}</div>
-                  <div style={{ fontSize: 12, color: '#6B7280' }}>{f.flightNo}</div>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill={alerts[f.id] ? "#f59e0b" : "none"} stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </button>
+
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pr-6">
+              
+              {/* Airline Info */}
+              <div className="flex items-center gap-4 w-48 shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-[#EBF0FF] border border-[#2563EB]/10 text-[#2563EB] flex items-center justify-center font-black text-sm">
+                  {f.logo}
                 </div>
-                {/* Departure */}
-                <div style={{ textAlign: 'center', minWidth: 60 }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: '#1A1A2E' }}>{f.depTime}</div>
-                  <div style={{ fontSize: 13, color: '#6B7280' }}>{f.depCode}</div>
-                </div>
-                {/* Duration */}
-                <div style={{ flex: 1, textAlign: 'center', minWidth: 100 }}>
-                  <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4 }}>{f.duration}</div>
-                  <div style={{ height: 1, background: '#D1D5DB', margin: '0 auto', maxWidth: 120 }} />
-                  <span style={{
-                    display: 'inline-block', marginTop: 6, fontSize: 11, padding: '2px 10px',
-                    borderRadius: 50,
-                    background: f.stops === 'Non-stop' ? '#ECFDF5' : '#FFF7ED',
-                    color: f.stops === 'Non-stop' ? '#059669' : '#D97706',
-                  }}>{f.stops}{f.stopCode ? ` · ${f.stopCode}` : ''}</span>
-                </div>
-                {/* Arrival */}
-                <div style={{ textAlign: 'center', minWidth: 60 }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: '#1A1A2E' }}>{f.arrTime}</div>
-                  <div style={{ fontSize: 13, color: '#6B7280' }}>{f.arrCode}</div>
-                </div>
-                {/* Baggage */}
-                <div className="hidden md:block" style={{ fontSize: 12, color: '#6B7280', minWidth: 80 }}>
-                  🧳 {f.baggage}
-                </div>
-                {/* Price + Select */}
-                <div style={{ textAlign: 'right', minWidth: 100 }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: '#0057FF' }}>₹{f.price.toLocaleString()}</div>
-                  <div style={{ fontSize: 11, color: '#6B7280' }}>per person</div>
-                  <div style={{ fontSize: 11, color: f.refundable ? '#059669' : '#D97706' }}>
-                    {f.refundable ? 'Refundable' : 'Non-refundable'}
-                  </div>
-                  <button onClick={e => { e.stopPropagation(); onSelect(f) }} style={{
-                    marginTop: 8, padding: '6px 16px', borderRadius: 50, border: 'none',
-                    background: '#0057FF', color: '#fff', fontSize: 12, fontWeight: 600,
-                    cursor: 'pointer', transition: 'all 0.25s',
-                  }}>SELECT →</button>
+                <div>
+                  <div className="font-bold text-[#0A0F1E] text-sm">{f.airline}</div>
+                  <div className="text-xs text-gray-500 font-medium mt-0.5">{f.flightNo}</div>
                 </div>
               </div>
 
-              {/* Expanded Details */}
-              {expandedId === f.id && (
-                <div style={{
-                  borderTop: '1px solid #E5E7EB', padding: '16px 24px',
-                  display: 'flex', gap: 32, flexWrap: 'wrap', fontSize: 13, color: '#6B7280',
-                }}>
-                  <div><strong>Baggage:</strong> Check-in {f.baggage.split('+')[0].trim()}, Cabin {f.baggage.split('+')[1]?.trim()}</div>
-                  <div><strong>Meal:</strong> {f.meal}</div>
-                  <div><strong>Cancellation:</strong> {f.cancellation}</div>
-                  <div>
-                    <strong>Seat Preview:</strong>
-                    <div style={{ marginTop: 6 }}>{seatGrid()}</div>
+              {/* Flight Timeline */}
+              <div className="flex-1 flex items-center justify-center gap-4 w-full py-2 md:py-0">
+                <div className="text-right">
+                  <div className="text-2xl font-black text-[#0A0F1E]">{f.depTime}</div>
+                  <div className="text-xs text-gray-500 font-bold tracking-wider">{f.depCode}</div>
+                </div>
+                
+                <div className="flex-1 flex flex-col items-center max-w-[200px]">
+                  <div className="text-xs text-gray-500 mb-1.5 font-semibold">{f.duration}</div>
+                  <div className="w-full relative flex items-center">
+                    <div className="h-[2px] bg-gray-200 w-full rounded-full"></div>
+                    <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border-[2.5px] border-white shadow-sm ${f.stops === 'Non-stop' ? 'bg-[#00C48C]' : 'bg-amber-500'}`}></div>
+                  </div>
+                  <div className={`text-[10px] mt-1.5 font-bold tracking-wide uppercase ${f.stops === 'Non-stop' ? 'text-[#00C48C]' : 'text-amber-600'}`}>
+                    {f.stops} {f.stopCode && `via ${f.stopCode}`}
                   </div>
                 </div>
-              )}
+
+                <div className="text-left">
+                  <div className="text-2xl font-black text-[#0A0F1E]">{f.arrTime}</div>
+                  <div className="text-xs text-gray-500 font-bold tracking-wider">{f.arrCode}</div>
+                </div>
+              </div>
+
+              {/* Price & Action */}
+              <div className="md:text-right shrink-0 min-w-[140px] flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-auto">
+                <div>
+                  <div className="text-[26px] font-black text-[#0A0F1E] tracking-tight">₹{f.price.toLocaleString()}</div>
+                  <div className="text-[10px] text-gray-500 uppercase font-bold tracking-widest mb-2 mt-0.5">per adult</div>
+                </div>
+                <button className={`transition-colors text-xs font-bold px-4 py-2.5 rounded-full flex items-center gap-1.5 ${expandedId === f.id ? 'bg-[#0A0F1E] text-white' : 'bg-[#EBF0FF] text-[#2563EB] hover:bg-[#2563EB] hover:text-white'}`}>
+                  View Fares 
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className={`transform transition-transform ${expandedId === f.id ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+              </div>
+
             </div>
-          ))}
+          </div>
+
+          {/* Accordion */}
+          <AnimatePresence>
+            {expandedId === f.id && (
+              <motion.div 
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="bg-gray-50 border-t border-gray-100 overflow-hidden"
+              >
+                <div className="p-5 flex flex-col gap-3">
+                  {/* Economy Saver */}
+                  <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-gray-200 hover:border-[#2563EB] transition-colors group">
+                    <div>
+                      <div className="font-bold text-sm text-[#0A0F1E]">Economy Saver</div>
+                      <div className="text-xs text-gray-500 flex items-center gap-2 mt-1 font-medium">
+                        <span>🧳 {f.baggage}</span>
+                        <span>•</span>
+                        <span className="text-red-500 flex items-center gap-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> Non-refundable</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="font-black text-lg text-[#0A0F1E]">₹{f.price.toLocaleString()}</div>
+                      <button onClick={() => handleSelect(f, 'Economy Saver', 0)} className="bg-[#0A0F1E] text-white px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-[#2563EB] transition-colors shadow-sm">Select</button>
+                    </div>
+                  </div>
+                  
+                  {/* Economy Flex */}
+                  <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-gray-200 hover:border-[#2563EB] transition-colors group">
+                    <div>
+                      <div className="font-bold text-sm text-[#0A0F1E]">Economy Flex</div>
+                      <div className="text-xs text-gray-500 flex items-center gap-2 mt-1 font-medium">
+                        <span>🧳 {f.baggage} + 5kg</span>
+                        <span>•</span>
+                        <span className="text-[#00C48C] flex items-center gap-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg> Free Cancellation</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="font-black text-lg text-[#0A0F1E]">₹{(f.price + 1500).toLocaleString()}</div>
+                      <button onClick={() => handleSelect(f, 'Economy Flex', 1500)} className="bg-[#0A0F1E] text-white px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-[#2563EB] transition-colors shadow-sm">Select</button>
+                    </div>
+                  </div>
+
+                  {/* Business */}
+                  <div className="flex items-center justify-between bg-[#0A0F1E] p-4 rounded-xl shadow-lg group">
+                    <div>
+                      <div className="font-bold text-sm text-white">Business Class</div>
+                      <div className="text-xs text-gray-300 flex items-center gap-2 mt-1 font-medium">
+                        <span>🧳 35kg + 10kg</span>
+                        <span>•</span>
+                        <span className="text-[#38BDF8] flex items-center gap-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg> Fully Refundable + Priority Meals</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="font-black text-lg text-white">₹{(f.price * 3).toLocaleString()}</div>
+                      <button onClick={() => handleSelect(f, 'Business', f.price * 2)} className="bg-white text-[#0A0F1E] px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-[#2563EB] hover:text-white transition-colors shadow-sm">Select</button>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
-    </section>
+      ))}
+    </div>
   )
 }

@@ -6,7 +6,8 @@ const NAV_LINKS = [
   { label: 'Flights', href: '#', active: true },
   { label: 'Hotels', href: '#' },
   { label: 'Deals', href: '#' },
-  { label: 'Support', href: '#' },
+  { label: 'Flight Status', href: '/book/status' },
+  { label: 'Support', href: '/book/support' },
 ]
 
 export default function BookingNavbar() {

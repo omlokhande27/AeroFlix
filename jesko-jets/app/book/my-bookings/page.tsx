@@ -1,101 +1,325 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useAuth } from '@/lib/AuthContext'
+import { motion, AnimatePresence } from 'framer-motion'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 
-interface Booking {
-  id: string; pnr: string; flight_number: string; airline: string
-  from_city: string; to_city: string; departure_time: string
-  cabin_class: string; total_price: number; status: string; created_at: string
+// --- Mock Bookings Data ---
+const MOCK_BOOKINGS = {
+  Upcoming: [
+    { id: '1', pnr: "AX7K29", route: "DEL → BOM", date: "26 Apr 2026", airline: "IndiGo", flightNo: "6E-204", passenger: "Rahul Sharma", seat: "14A", status: "confirmed", checkin: true }
+  ],
+  Past: [
+    { id: '2', pnr: "BX4M11", route: "BOM → DXB", date: "10 Mar 2026", airline: "Emirates", flightNo: "EK-500", passenger: "Rahul Sharma", status: "completed", checkin: false }
+  ],
+  Cancelled: [
+    { id: '3', pnr: "CX9P33", route: "BLR → SIN", date: "01 Feb 2026", airline: "Singapore Airlines", flightNo: "SQ-422", passenger: "Rahul Sharma", status: "cancelled", refund: "₹3,200 credited", checkin: false }
+  ]
 }
 
+type TabType = 'Upcoming' | 'Past' | 'Cancelled'
+type ViewMode = 'list' | 'timeline'
+
 export default function MyBookingsPage() {
-  const { user, loading: authLoading } = useAuth()
   const router = useRouter()
-  const [bookings, setBookings] = useState<Booking[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('All')
 
-  useEffect(() => { if (!authLoading && !user) router.push('/book/login') }, [user, authLoading, router])
-
+  // --- Auth Guard ---
   useEffect(() => {
-    if (!user) return
-    const userId = user.id // Capture ID here to satisfy TypeScript
-    async function fetch() {
-      const { data } = await supabase.from('bookings').select('*').eq('user_id', userId).order('created_at', { ascending: false })
-      if (data) setBookings(data)
-      setLoading(false)
-    }
-    fetch()
-  }, [user])
-
-  const handleCancel = async (b: Booking) => {
-    if (!confirm('Are you sure you want to cancel this booking?')) return
-    
-    // 1. Update booking status
-    await supabase.from('bookings').update({ status: 'cancelled' }).eq('id', b.id)
-    
-    // 2. Find and free the seat
-    const { data: passengers } = await supabase.from('passengers').select('seat_number').eq('booking_id', b.id)
-    if (passengers && passengers.length > 0) {
-      const seatNum = passengers[0].seat_number
-      if (seatNum) {
-        await supabase.from('seats').update({ is_booked: false }).eq('flight_number', b.flight_number).eq('seat_number', seatNum)
+    const checkAuth = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session) {
+          router.push('/book/login')
+        }
+      } catch (err) {
+        console.error("Auth check failed:", err)
+        router.push('/book/login') // Fallback redirect if error occurs
       }
     }
+    checkAuth()
+  }, [router])
 
-    setBookings(prev => prev.map(x => x.id === b.id ? { ...x, status: 'cancelled' } : x))
+  // --- State ---
+  const [activeTab, setActiveTab] = useState<TabType>('Upcoming')
+  const [viewMode, setViewMode] = useState<ViewMode>('list')
+  const tabs: TabType[] = ['Upcoming', 'Past', 'Cancelled']
+  
+  // Modal State
+  const [isRatingModalOpen, setRatingModalOpen] = useState(false)
+  const [rating, setRating] = useState(0)
+  const [hoveredRating, setHoveredRating] = useState(0)
+
+  const activeBookings = MOCK_BOOKINGS[activeTab]
+
+  // --- Helper Components ---
+  const getStatusBadge = (b: any) => {
+    if (b.status === 'cancelled') return <span className="bg-red-50 text-red-600 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-red-100 shadow-sm">Cancelled</span>
+    if (b.status === 'completed') return <span className="bg-gray-100 text-gray-500 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-gray-200 shadow-sm">Completed</span>
+    if (b.status === 'confirmed' && b.checkin) return (
+      <span className="bg-[#EBF0FF] text-[#2563EB] px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-blue-200 shadow-sm flex items-center gap-2">
+        <span className="w-2 h-2 bg-[#2563EB] rounded-full animate-ping absolute"></span>
+        <span className="w-2 h-2 bg-[#2563EB] rounded-full relative z-10"></span>
+        Check-in Open
+      </span>
+    )
+    if (b.status === 'confirmed') return <span className="bg-[#ECFDF5] text-[#00C48C] px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-[#A7F3D0] shadow-sm">Confirmed</span>
+    return null
   }
 
-  const filtered = filter === 'All' ? bookings : bookings.filter(b => b.status === filter.toLowerCase())
-  const statusColor = (s: string) => s === 'upcoming' ? '#0057FF' : s === 'completed' ? '#00C48C' : '#FF4C4C'
-
-  if (authLoading || !user) return <div style={{ padding: 64, textAlign: 'center', color: '#6B7280' }}>Loading...</div>
-
-  return (
-    <div style={{ padding: '32px 24px', maxWidth: 900, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1A1A2E', marginBottom: 4 }}>My Bookings</h1>
-      <p style={{ color: '#6B7280', fontSize: 14, marginBottom: 24 }}>Your flight booking history</p>
-
-      <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
-        {['All', 'Upcoming', 'Completed', 'Cancelled'].map(f => (
-          <button key={f} onClick={() => setFilter(f)} style={{ padding: '7px 18px', borderRadius: 50, fontSize: 13, border: filter === f ? 'none' : '1px solid #D1D5DB', background: filter === f ? '#0057FF' : '#fff', color: filter === f ? '#fff' : '#6B7280', cursor: 'pointer' }}>{f}</button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div>{[1,2,3].map(i => <div key={i} className="skeleton" style={{ height: 100, marginBottom: 12 }} />)}</div>
-      ) : filtered.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 64 }}>
-          <p style={{ fontSize: 48, marginBottom: 12 }}>🎫</p>
-          <p style={{ fontSize: 18, fontWeight: 600, color: '#1A1A2E' }}>No bookings found</p>
-          <p style={{ color: '#6B7280', fontSize: 14 }}>Book your first flight!</p>
-        </div>
-      ) : filtered.map(b => (
-        <div key={b.id} style={{ background: '#fff', borderRadius: 14, border: '1px solid #E5E7EB', padding: '20px 24px', marginBottom: 12, transition: 'all 0.25s' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 16, fontWeight: 700, color: '#1A1A2E' }}>{b.from_city} → {b.to_city}</span>
-                <span style={{ fontSize: 11, padding: '3px 10px', borderRadius: 50, fontWeight: 600, color: statusColor(b.status), background: `${statusColor(b.status)}15` }}>{b.status}</span>
-              </div>
-              <p style={{ color: '#6B7280', fontSize: 13 }}>{b.airline} · {b.flight_number} · {b.cabin_class}</p>
-              <p style={{ color: '#6B7280', fontSize: 13 }}>PNR: <strong style={{ color: '#1A1A2E' }}>{b.pnr}</strong></p>
-              <p style={{ color: '#6B7280', fontSize: 12 }}>Booked: {new Date(b.created_at).toLocaleDateString()}</p>
+  const BookingCard = ({ b }: { b: any }) => (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-[32px] overflow-hidden shadow-sm border border-gray-100 hover:shadow-xl hover:border-gray-200 transition-all group">
+      <div className="p-6 md:p-8">
+        
+        {/* Header Section */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-gray-50 text-[#0A0F1E] flex items-center justify-center font-black text-2xl shadow-inner border border-gray-100 group-hover:bg-[#EBF0FF] group-hover:text-[#2563EB] group-hover:border-blue-100 transition-colors">
+              {b.airline[0]}
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <p style={{ fontSize: 20, fontWeight: 700, color: '#0057FF' }}>₹{b.total_price.toLocaleString()}</p>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                {b.status === 'upcoming' && (
-                  <button onClick={() => handleCancel(b)} style={{ padding: '6px 14px', borderRadius: 50, border: '1px solid #FF4C4C', background: 'transparent', color: '#FF4C4C', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
-                )}
-                <button style={{ padding: '6px 14px', borderRadius: 50, border: '1px solid #0057FF', background: 'transparent', color: '#0057FF', fontSize: 12, cursor: 'pointer' }}>⬇ Ticket</button>
-              </div>
+            <div>
+              <p className="font-black text-[#0A0F1E] text-lg leading-tight">{b.airline}</p>
+              <p className="text-gray-400 font-bold text-sm tracking-wide">{b.flightNo}</p>
             </div>
           </div>
+          <div className="flex-shrink-0">
+            {getStatusBadge(b)}
+          </div>
         </div>
-      ))}
+
+        {/* Details Section */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end pb-8 border-b border-gray-100 border-dashed gap-6">
+          <div>
+            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1.5">Route</p>
+            <p className="font-black text-[28px] text-[#0A0F1E] tracking-tight leading-none mb-1">{b.route}</p>
+            <p className="font-bold text-gray-500 text-sm">{b.date}</p>
+          </div>
+          <div className="sm:text-right">
+            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1.5">Booking Ref (PNR)</p>
+            <p className="font-mono font-black text-xl tracking-widest text-[#0A0F1E] bg-gray-50 px-4 py-2 rounded-xl border border-gray-200 shadow-inner w-max sm:ml-auto">{b.pnr}</p>
+          </div>
+        </div>
+
+        {/* Info & Actions */}
+        <div className="pt-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+          <div className="flex gap-6">
+            <div>
+              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Passenger</p>
+              <p className="font-black text-[#0A0F1E] text-sm">{b.passenger}</p>
+            </div>
+            {b.seat && (
+              <div>
+                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Seat</p>
+                <p className="font-black text-[#0A0F1E] text-sm">{b.seat}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-3 w-full md:w-auto">
+            {b.status === 'confirmed' && (
+              <>
+                <button className="bg-gray-50 border border-gray-200 hover:border-gray-300 hover:bg-gray-100 text-[#0A0F1E] font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors flex-1 md:flex-none text-center">Download</button>
+                {b.checkin && <button className="bg-[#2563EB] hover:bg-blue-700 text-white font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors shadow-sm flex-1 md:flex-none text-center">Web Check-In</button>}
+                <div className="w-full hidden md:block"></div>
+                <button className="bg-white border-2 border-gray-200 hover:border-gray-300 text-gray-700 font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors flex-1 md:flex-none text-center">Modify Date</button>
+                <button className="bg-white border-2 border-red-100 hover:border-red-200 hover:bg-red-50 text-red-600 font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors flex-1 md:flex-none text-center">Cancel Trip</button>
+              </>
+            )}
+            {b.status === 'completed' && (
+              <>
+                <button className="bg-gray-50 border border-gray-200 hover:bg-gray-100 text-[#0A0F1E] font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors flex-1 md:flex-none text-center">Receipt</button>
+                <button onClick={() => setRatingModalOpen(true)} className="bg-[#FFFBEB] hover:bg-amber-100 text-[#D97706] border border-amber-200 font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors shadow-sm flex-1 md:flex-none text-center">Rate Flight</button>
+              </>
+            )}
+            {b.status === 'cancelled' && (
+              <>
+                <div className="bg-[#ECFDF5] text-[#00C48C] font-black px-4 py-3 rounded-xl text-xs uppercase tracking-widest border border-[#A7F3D0] flex items-center justify-center gap-2 flex-1 md:flex-none text-center">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"></polyline></svg> {b.refund}
+                </div>
+                <button className="bg-[#0A0F1E] hover:bg-gray-800 text-white font-bold px-5 py-3 rounded-xl text-xs uppercase tracking-widest transition-colors shadow-sm flex-1 md:flex-none text-center">Rebook Now</button>
+              </>
+            )}
+          </div>
+        </div>
+
+      </div>
+    </motion.div>
+  )
+
+  const EmptyState = () => (
+    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center justify-center py-24 bg-white rounded-[32px] border border-gray-100 shadow-sm mt-8">
+      <div className="w-32 h-32 bg-gray-50 rounded-full flex items-center justify-center mb-6 shadow-inner border border-gray-100">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0011.5 2 1.5 1.5 0 0010 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+      </div>
+      <h3 className="text-[28px] font-black text-[#0A0F1E] mb-2 tracking-tight">No trips here yet</h3>
+      <p className="text-gray-500 font-bold mb-10 text-center max-w-sm leading-relaxed">Looks like you haven't booked any flights in this category. Time to start planning your next getaway!</p>
+      <Link href="/book/search">
+        <button className="bg-[#2563EB] hover:bg-blue-700 text-white font-black px-10 py-4 rounded-xl transition-all shadow-lg hover:shadow-blue-200/50 flex items-center gap-2 uppercase tracking-widest text-sm">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg> Search Flights
+        </button>
+      </Link>
+    </motion.div>
+  )
+
+  return (
+    <div className="bg-[#f8fafc] min-h-screen pb-24">
+      
+      {/* --- PAGE HEADER --- */}
+      <div className="bg-[#0A0F1E] pt-24 pb-16 px-4 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-[#2563EB] rounded-full blur-[100px] opacity-20 pointer-events-none"></div>
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 relative z-10">
+          <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight">My Trips</h1>
+          <div className="bg-amber-500/10 border border-amber-500/30 text-[#F59E0B] px-6 py-3 rounded-full flex items-center gap-2 backdrop-blur-md shadow-lg shadow-amber-900/20">
+            <span className="text-xl leading-none">✦</span>
+            <span className="font-black text-sm uppercase tracking-widest">4,250 PTS</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-5xl mx-auto px-4 -mt-8 relative z-20">
+        
+        {/* --- TABS & VIEW TOGGLE --- */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-gray-200 mb-8 gap-4 bg-white md:bg-transparent p-4 md:p-0 rounded-2xl md:rounded-none shadow-sm md:shadow-none">
+          <div className="flex gap-6 overflow-x-auto hide-scrollbar w-full md:w-auto px-2">
+            {tabs.map(tab => {
+              const isActive = activeTab === tab
+              const count = MOCK_BOOKINGS[tab].length
+              return (
+                <button 
+                  key={tab} 
+                  onClick={() => setActiveTab(tab)}
+                  className={`relative py-4 font-black text-sm uppercase tracking-widest transition-colors whitespace-nowrap ${isActive ? 'text-[#0A0F1E]' : 'text-gray-400 hover:text-[#0A0F1E]'}`}
+                >
+                  <span className="flex items-center gap-2">
+                    {tab} <span className={`px-2 py-0.5 rounded-lg text-[10px] transition-colors ${isActive ? 'bg-[#0A0F1E] text-white' : 'bg-gray-100 text-gray-500'}`}>({count})</span>
+                  </span>
+                  {isActive && (
+                    <motion.div layoutId="underline" className="absolute bottom-[-2px] md:bottom-[-1px] left-0 right-0 h-[4px] bg-[#2563EB] rounded-t-full" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          
+          <div className="hidden md:flex bg-white border border-gray-200 p-1 rounded-xl shadow-sm gap-1 self-end mb-3">
+            <button onClick={() => setViewMode('list')} className={`p-2.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-[#f8fafc] shadow-sm text-[#2563EB]' : 'text-gray-400 hover:text-[#0A0F1E]'}`}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+            </button>
+            <button onClick={() => setViewMode('timeline')} className={`p-2.5 rounded-lg transition-colors ${viewMode === 'timeline' ? 'bg-[#f8fafc] shadow-sm text-[#2563EB]' : 'text-gray-400 hover:text-[#0A0F1E]'}`}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="8" x2="12" y2="16"></line><circle cx="12" cy="19" r="3"></circle></svg>
+            </button>
+          </div>
+        </div>
+
+        {/* --- BOOKINGS CONTENT --- */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${activeTab}-${viewMode}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+          >
+            {activeBookings.length === 0 ? (
+              <EmptyState />
+            ) : (
+              viewMode === 'list' ? (
+                <div className="space-y-6">
+                  {activeBookings.map(b => (
+                    <BookingCard key={b.id} b={b} />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-12 relative max-w-4xl mx-auto pl-4 md:pl-0">
+                  <div className="absolute left-10 md:left-40 top-8 bottom-8 w-1.5 bg-gray-200 rounded-full"></div>
+                  {activeBookings.map((b, i) => (
+                    <div key={b.id} className="relative flex flex-col md:flex-row items-start mb-20 group">
+                      
+                      {/* Date Left Side (Desktop) */}
+                      <div className="md:w-40 text-right pr-10 shrink-0 hidden md:block pt-6">
+                        <div className="font-black text-[#0A0F1E] text-[22px] leading-tight">{b.date.split(' ')[0]} {b.date.split(' ')[1]}</div>
+                        <div className="text-gray-400 font-bold text-sm tracking-widest uppercase">{b.date.split(' ')[2]}</div>
+                      </div>
+                      
+                      {/* Node icon */}
+                      <div className="absolute left-10 md:left-40 -translate-x-1/2 w-14 h-14 bg-white rounded-full border-[5px] border-gray-200 flex items-center justify-center group-hover:border-[#2563EB] group-hover:shadow-lg group-hover:shadow-blue-200 transition-all z-10 shadow-sm mt-3 md:mt-4">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="text-gray-400 group-hover:text-[#2563EB] transition-colors" strokeWidth="3"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                      </div>
+
+                      {/* Content Right Side */}
+                      <div className="w-full md:flex-1 pl-20 md:pl-12 pt-0">
+                        <div className="md:hidden text-left mb-6 mt-4">
+                          <div className="font-black text-[#0A0F1E] text-xl bg-gray-100 px-4 py-2 rounded-xl w-max">{b.date}</div>
+                        </div>
+                        <BookingCard b={b} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      {/* --- RATING MODAL --- */}
+      <AnimatePresence>
+        {isRatingModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }} 
+              className="absolute inset-0 bg-[#0A0F1E]/60 backdrop-blur-md"
+              onClick={() => setRatingModalOpen(false)}
+            />
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0, y: 20 }} 
+              animate={{ scale: 1, opacity: 1, y: 0 }} 
+              exit={{ scale: 0.9, opacity: 0, y: 20 }} 
+              className="bg-white rounded-[32px] p-8 max-w-sm w-full shadow-2xl relative z-10 border border-gray-100"
+            >
+              <div className="w-16 h-16 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              </div>
+              <h3 className="text-[26px] font-black text-[#0A0F1E] mb-2 text-center tracking-tight">Rate your flight</h3>
+              <p className="text-gray-500 font-bold text-sm text-center mb-8">How was your journey with us?</p>
+              
+              <div className="flex justify-center gap-3 mb-10">
+                {[1,2,3,4,5].map(star => (
+                  <button 
+                    key={star} 
+                    onMouseEnter={() => setHoveredRating(star)} 
+                    onMouseLeave={() => setHoveredRating(0)}
+                    onClick={() => setRating(star)}
+                    className="text-4xl transition-transform hover:scale-125 focus:outline-none drop-shadow-sm"
+                  >
+                    <span className={star <= (hoveredRating || rating) ? 'text-amber-400' : 'text-gray-200'}>★</span>
+                  </button>
+                ))}
+              </div>
+              
+              <button 
+                onClick={() => { setRatingModalOpen(false); setRating(0) }} 
+                disabled={rating === 0}
+                className="w-full bg-[#0A0F1E] hover:bg-gray-800 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-black py-4 rounded-xl transition-colors uppercase tracking-widest text-sm shadow-md"
+              >
+                Submit Rating
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <style jsx global>{`
+        .hide-scrollbar::-webkit-scrollbar {
+          display: none;
+        }
+        .hide-scrollbar {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+        }
+      `}</style>
     </div>
   )
 }

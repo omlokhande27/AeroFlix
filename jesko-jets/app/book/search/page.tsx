@@ -1,153 +1,215 @@
 'use client'
-import { useState, useEffect, Suspense } from 'react'
-import { useSearchParams, useRouter } from 'next/navigation'
-import { supabase } from '@/lib/supabase'
+import { useState, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
+import FlightResults from '@/components/booking/FlightResults'
 
-interface FlightData {
-  id: number; airline: string; logo: string; flight_number: string
-  from_city: string; from_code: string; to_city: string; to_code: string
-  dep_time: string; arr_time: string; duration: string
-  stops: string; stop_code: string | null; price: number
-  cabin_class: string; baggage: string; refundable: boolean; meal: string
+export interface Flight {
+  id: number; airline: string; logo: string; flightNo: string
+  depTime: string; depCode: string; arrTime: string; arrCode: string
+  duration: string; stops: string; stopCode?: string
+  baggage: string; price: number; refundable: boolean
 }
 
+const MOCK_FLIGHTS: Flight[] = [
+  { id: 1, airline: 'IndiGo', logo: '6E', flightNo: '6E-204', depTime: '06:15', depCode: 'DEL', arrTime: '08:30', arrCode: 'BOM', duration: '2h 15m', stops: 'Non-stop', price: 3499, refundable: false, baggage: '15kg' },
+  { id: 2, airline: 'Air India', logo: 'AI', flightNo: 'AI-505', depTime: '07:00', depCode: 'DEL', arrTime: '09:15', arrCode: 'BOM', duration: '2h 15m', stops: 'Non-stop', price: 4100, refundable: true, baggage: '25kg' },
+  { id: 3, airline: 'Vistara', logo: 'UK', flightNo: 'UK-850', depTime: '09:20', depCode: 'DEL', arrTime: '11:30', arrCode: 'BOM', duration: '2h 10m', stops: 'Non-stop', price: 4800, refundable: true, baggage: '20kg' },
+  { id: 4, airline: 'SpiceJet', logo: 'SG', flightNo: 'SG-161', depTime: '11:00', depCode: 'DEL', arrTime: '13:05', arrCode: 'BOM', duration: '2h 05m', stops: 'Non-stop', price: 3299, refundable: false, baggage: '15kg' },
+  { id: 5, airline: 'Akasa Air', logo: 'QP', flightNo: 'QP-1302', depTime: '14:30', depCode: 'DEL', arrTime: '18:40', arrCode: 'BOM', duration: '4h 10m', stops: '1 Stop', stopCode: 'AMD', price: 3100, refundable: true, baggage: '15kg' },
+  { id: 6, airline: 'IndiGo', logo: '6E', flightNo: '6E-988', depTime: '18:00', depCode: 'DEL', arrTime: '20:15', arrCode: 'BOM', duration: '2h 15m', stops: 'Non-stop', price: 3850, refundable: true, baggage: '15kg' },
+  { id: 7, airline: 'Vistara', logo: 'UK', flightNo: 'UK-995', depTime: '20:30', depCode: 'DEL', arrTime: '22:45', arrCode: 'BOM', duration: '2h 15m', stops: 'Non-stop', price: 5200, refundable: true, baggage: '20kg' },
+  { id: 8, airline: 'Air India', logo: 'AI', flightNo: 'AI-888', depTime: '22:15', depCode: 'DEL', arrTime: '00:30', arrCode: 'BOM', duration: '2h 15m', stops: 'Non-stop', price: 3900, refundable: false, baggage: '25kg' },
+]
+
 function SearchContent() {
-  const router = useRouter()
   const params = useSearchParams()
   const from = params.get('from') || 'Delhi'
-  const to = params.get('to') || 'Bengaluru'
-  const cabin = params.get('cabin') || 'economy'
-  const trav = Number(params.get('trav') || 1)
-  const depDate = params.get('dep') || new Date().toISOString().split('T')[0]
+  const to = params.get('to') || 'Mumbai'
+  const cabin = params.get('cabin') || 'Economy'
+  const trav = params.get('trav') || '1'
+  const depDate = params.get('dep') || '26 Apr'
 
-  const [flights, setFlights] = useState<FlightData[]>([])
-  const [loading, setLoading] = useState(true)
+  // State
+  const [showMobileFilters, setShowMobileFilters] = useState(false)
+  
+  // Filters
+  const [priceRange, setPriceRange] = useState(50000)
+  const [airlines, setAirlines] = useState<string[]>([])
+  const [stops, setStops] = useState<string[]>([])
+  const [depTimes, setDepTimes] = useState<string[]>([])
+  const [duration, setDuration] = useState(24)
+  const [refundable, setRefundable] = useState(false)
   const [sort, setSort] = useState('Cheapest')
-  const [stopFilter, setStopFilter] = useState<string[]>([])
-  const [airlineFilter, setAirlineFilter] = useState<string[]>([])
 
-  useEffect(() => {
-    async function fetch() {
-      const { data, error } = await supabase.from('flights').select('*').ilike('from_city', `%${from}%`).ilike('to_city', `%${to}%`)
-      if (!error && data && data.length > 0) setFlights(data)
-      else {
-        // Fallback: get all flights
-        const { data: all } = await supabase.from('flights').select('*')
-        setFlights(all || [])
-      }
-      setLoading(false)
+  const resetFilters = () => {
+    setPriceRange(50000)
+    setAirlines([])
+    setStops([])
+    setDepTimes([])
+    setDuration(24)
+    setRefundable(false)
+  }
+
+  const uniqueAirlines = Array.from(new Set(MOCK_FLIGHTS.map(f => f.airline)))
+
+  // Filter Logic
+  const filteredFlights = MOCK_FLIGHTS.filter(f => {
+    if (f.price > priceRange) return false
+    if (airlines.length > 0 && !airlines.includes(f.airline)) return false
+    if (stops.length > 0 && !stops.includes(f.stops)) return false
+    if (refundable && !f.refundable) return false
+    
+    const durHours = parseInt(f.duration.split('h')[0])
+    if (durHours > duration) return false
+    
+    if (depTimes.length > 0) {
+      const h = parseInt(f.depTime.split(':')[0])
+      let period = ''
+      if (h >= 6 && h < 12) period = 'Morning 6-12'
+      else if (h >= 12 && h < 18) period = 'Afternoon 12-18'
+      else if (h >= 18 && h <= 24) period = 'Evening 18-24'
+      else period = 'Night 0-6'
+      if (!depTimes.includes(period)) return false
     }
-    fetch()
-  }, [from, to])
-
-  const toggle = (arr: string[], v: string, set: (a: string[]) => void) => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
-  const uniqueAirlines = [...new Set(flights.map(f => f.airline))]
-
-  let filtered = flights.filter(f => {
-    if (stopFilter.length && !stopFilter.some(s => f.stops.includes(s))) return false
-    if (airlineFilter.length && !airlineFilter.includes(f.airline)) return false
     return true
   })
-  const parseDuration = (s: string) => {
-    const hours = parseInt(s.match(/(\d+)h/)?.[1] || '0')
-    const mins = parseInt(s.match(/(\d+)m/)?.[1] || '0')
-    return hours * 60 + mins
+
+  // Sort Logic
+  if (sort === 'Cheapest') filteredFlights.sort((a,b) => a.price - b.price)
+  if (sort === 'Fastest') {
+    const parseMins = (d: string) => parseInt(d.split('h')[0]) * 60 + parseInt(d.split('m')[0] || '0')
+    filteredFlights.sort((a,b) => parseMins(a.duration) - parseMins(b.duration))
   }
+  if (sort === 'Earliest') filteredFlights.sort((a,b) => a.depTime.localeCompare(b.depTime))
+  if (sort === 'Best Value') filteredFlights.sort((a,b) => a.price - b.price) // simplistic best value mock
 
-  if (sort === 'Cheapest') filtered.sort((a, b) => a.price - b.price)
-  else if (sort === 'Fastest') filtered.sort((a, b) => parseDuration(a.duration) - parseDuration(b.duration))
-  else if (sort === 'Earliest') filtered.sort((a, b) => a.dep_time.localeCompare(b.dep_time))
-
-  const handleBook = (f: FlightData) => {
-    const p = new URLSearchParams({
-      fn: f.flight_number, airline: f.airline, logo: f.logo,
-      from: f.from_city, fromCode: f.from_code, to: f.to_city, toCode: f.to_code,
-      depTime: f.dep_time, arrTime: f.arr_time, dur: f.duration,
-      depDate: depDate,
-      price: String(f.price), cabin: f.cabin_class, trav: String(trav),
-      stops: f.stops, baggage: f.baggage, meal: f.meal,
-    })
-    router.push(`/book/booking?${p.toString()}`)
+  const toggleArr = (arr: string[], val: string, setter: any) => {
+    setter(arr.includes(val) ? arr.filter((x: string) => x !== val) : [...arr, val])
   }
-
-  if (loading) return (
-    <div style={{ padding: '48px 24px', maxWidth: 1100, margin: '0 auto' }}>
-      {[1,2,3,4].map(i => <div key={i} className="skeleton" style={{ height: 100, marginBottom: 16 }} />)}
-    </div>
-  )
 
   return (
-    <div style={{ padding: '32px 24px', maxWidth: 1200, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 22, fontWeight: 700, color: '#1A1A2E', marginBottom: 4 }}>
-        Flights: {from} → {to}
-      </h1>
-      <p style={{ fontSize: 14, color: '#6B7280', marginBottom: 24 }}>{filtered.length} flights found · {trav} traveller{trav > 1 ? 's' : ''} · {cabin}</p>
+    <div className="bg-[#f8fafc] min-h-screen pb-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 flex flex-col md:flex-row gap-6">
+        
+        {/* Mobile Filters Button */}
+        <div className="md:hidden flex justify-between items-center mb-2">
+          <button onClick={() => setShowMobileFilters(true)} className="bg-white border border-gray-300 rounded-lg px-4 py-2 font-medium text-[#0A0F1E] shadow-sm flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+            Filters
+          </button>
+        </div>
 
-      <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start' }}>
-        {/* Sidebar */}
-        <aside className="hidden md:block" style={{ width: 240, flexShrink: 0, background: '#fff', borderRadius: 16, border: '1px solid #E5E7EB', padding: 20, position: 'sticky', top: 80 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 16, color: '#1A1A2E' }}>Filters</h3>
-          <div style={{ marginBottom: 20 }}>
-            <p style={{ fontSize: 12, fontWeight: 600, color: '#6B7280', marginBottom: 8, textTransform: 'uppercase' }}>Stops</p>
-            {['Non-stop', '1 Stop', '2+'].map(s => (
-              <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#1A1A2E', marginBottom: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={stopFilter.includes(s)} onChange={() => toggle(stopFilter, s, setStopFilter)} /> {s}
-              </label>
-            ))}
+        {/* Left Sidebar */}
+        <aside className={`fixed inset-0 z-50 bg-black/50 md:bg-transparent md:static md:block md:w-72 flex-shrink-0 transition-opacity ${showMobileFilters ? 'opacity-100' : 'opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto'}`}>
+          <div className={`absolute bottom-0 left-0 right-0 max-h-[85vh] md:max-h-none top-auto md:top-20 bg-white rounded-t-3xl p-6 md:p-6 md:rounded-2xl md:static border border-gray-200 shadow-2xl md:shadow-sm overflow-y-auto transform transition-transform ${showMobileFilters ? 'translate-y-0' : 'translate-y-full md:translate-y-0'}`}>
+            <div className="flex justify-between items-center mb-6 md:mb-4">
+              <h2 className="text-lg font-bold text-[#0A0F1E]">Filters</h2>
+              <button className="md:hidden text-gray-500 bg-gray-100 w-8 h-8 rounded-full flex items-center justify-center" onClick={() => setShowMobileFilters(false)}>✕</button>
+            </div>
+
+            {/* Price Range */}
+            <div className="mb-6">
+              <label className="text-sm font-semibold text-[#0A0F1E] mb-3 block">Price Range (up to ₹{priceRange.toLocaleString()})</label>
+              <input type="range" min="0" max="50000" step="500" value={priceRange} onChange={(e) => setPriceRange(Number(e.target.value))} className="w-full accent-[#2563EB]" />
+              <div className="flex justify-between text-xs text-gray-500 mt-1"><span>₹0</span><span>₹50,000</span></div>
+            </div>
+
+            {/* Stops */}
+            <div className="mb-6">
+              <label className="text-sm font-semibold text-[#0A0F1E] mb-3 block">Stops</label>
+              <div className="flex flex-wrap gap-2">
+                {['Non-stop', '1 Stop', '2+'].map(s => (
+                  <button key={s} onClick={() => toggleArr(stops, s, setStops)} className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${stops.includes(s) ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Departure Time */}
+            <div className="mb-6">
+              <label className="text-sm font-semibold text-[#0A0F1E] mb-3 block">Departure Time</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Morning 6-12', icon: '🌅' },
+                  { label: 'Afternoon 12-18', icon: '☀️' },
+                  { label: 'Evening 18-24', icon: '🌆' },
+                  { label: 'Night 0-6', icon: '🌙' }
+                ].map(t => (
+                  <button key={t.label} onClick={() => toggleArr(depTimes, t.label, setDepTimes)} className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${depTimes.includes(t.label) ? 'bg-[#EBF0FF] border-[#2563EB] text-[#2563EB]' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                    <span className="text-2xl mb-1">{t.icon}</span>
+                    <span className="text-[10px] font-bold text-center leading-tight uppercase tracking-wider">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Airlines */}
+            <div className="mb-6">
+              <label className="text-sm font-semibold text-[#0A0F1E] mb-3 block">Airlines</label>
+              <div className="space-y-3">
+                {uniqueAirlines.map(a => {
+                  const logo = MOCK_FLIGHTS.find(f => f.airline === a)?.logo
+                  return (
+                    <label key={a} className="flex items-center gap-3 cursor-pointer group">
+                      <input type="checkbox" checked={airlines.includes(a)} onChange={() => toggleArr(airlines, a, setAirlines)} className="w-4 h-4 text-[#2563EB] rounded border-gray-300 focus:ring-[#2563EB]" />
+                      <div className="w-7 h-7 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-[10px] font-bold text-[#2563EB] group-hover:scale-105 transition-transform">{logo}</div>
+                      <span className="text-sm font-medium text-gray-700">{a}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Duration */}
+            <div className="mb-6">
+              <label className="text-sm font-semibold text-[#0A0F1E] mb-3 block">Max Duration ({duration}h)</label>
+              <input type="range" min="2" max="24" step="1" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="w-full accent-[#2563EB]" />
+            </div>
+
+            {/* Refundable */}
+            <div className="mb-8 flex items-center justify-between">
+              <label className="text-sm font-semibold text-[#0A0F1E]">Refundable only</label>
+              <button onClick={() => setRefundable(!refundable)} className={`w-11 h-6 rounded-full relative transition-colors ${refundable ? 'bg-[#2563EB]' : 'bg-gray-300'}`}>
+                <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${refundable ? 'translate-x-6' : 'translate-x-1'}`}></div>
+              </button>
+            </div>
+
+            <button onClick={resetFilters} className="w-full text-center text-[#2563EB] font-bold text-sm hover:underline py-2">
+              Reset All Filters
+            </button>
           </div>
-          <div>
-            <p style={{ fontSize: 12, fontWeight: 600, color: '#6B7280', marginBottom: 8, textTransform: 'uppercase' }}>Airlines</p>
-            {uniqueAirlines.map(a => (
-              <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#1A1A2E', marginBottom: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={airlineFilter.includes(a)} onChange={() => toggle(airlineFilter, a, setAirlineFilter)} /> {a}
-              </label>
-            ))}
-          </div>
-          <button onClick={() => { setStopFilter([]); setAirlineFilter([]) }} style={{ marginTop: 16, background: 'none', border: 'none', color: '#0057FF', fontSize: 12, cursor: 'pointer', textDecoration: 'underline' }}>Clear all</button>
         </aside>
 
-        {/* Results */}
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-            {['Cheapest', 'Fastest', 'Earliest'].map(s => (
-              <button key={s} onClick={() => setSort(s)} style={{ padding: '6px 16px', borderRadius: 50, fontSize: 12, border: sort === s ? 'none' : '1px solid #D1D5DB', background: sort === s ? '#0057FF' : '#fff', color: sort === s ? '#fff' : '#6B7280', cursor: 'pointer' }}>{s}</button>
-            ))}
+        {/* Right Results Column */}
+        <div className="flex-1">
+          {/* Top Bar */}
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h1 className="text-xl font-black text-[#0A0F1E] flex items-center gap-3">
+                  {from} 
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg> 
+                  {to}
+                </h1>
+                <p className="text-sm text-gray-500 mt-1.5 font-medium">{depDate} • {trav} Traveller{parseInt(trav) > 1 ? 's' : ''} • {cabin}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['Cheapest', 'Fastest', 'Earliest', 'Best Value'].map(s => (
+                  <button key={s} onClick={() => setSort(s)} className={`px-4 py-2 rounded-full text-xs font-bold border transition-colors ${sort === s ? 'bg-[#0A0F1E] text-white border-[#0A0F1E]' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          
+          <div className="mb-4 text-sm font-semibold text-gray-600">
+            Showing {filteredFlights.length} flights
           </div>
 
-          {filtered.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 64 }}>
-              <p style={{ fontSize: 48, marginBottom: 12 }}>✈️</p>
-              <p style={{ fontSize: 18, fontWeight: 600, color: '#1A1A2E' }}>No flights found</p>
-              <p style={{ color: '#6B7280', fontSize: 14 }}>Try different dates or airports</p>
-            </div>
-          ) : filtered.map(f => (
-            <div key={f.id} style={{
-              background: '#fff', borderRadius: 14, border: '1px solid #E5E7EB',
-              padding: '16px 24px', marginBottom: 12, transition: 'all 0.25s', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap',
-            }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = '#0057FF'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,87,255,0.08)' }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = '#E5E7EB'; e.currentTarget.style.boxShadow = 'none' }}
-            >
-              <div style={{ minWidth: 70 }}>
-                <div style={{ width: 38, height: 38, borderRadius: 8, background: '#EBF0FF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: '#0057FF', marginBottom: 4 }}>{f.logo}</div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#1A1A2E' }}>{f.airline}</div>
-                <div style={{ fontSize: 11, color: '#6B7280' }}>{f.flight_number}</div>
-              </div>
-              <div style={{ textAlign: 'center', minWidth: 55 }}><div style={{ fontSize: 20, fontWeight: 700, color: '#1A1A2E' }}>{f.dep_time}</div><div style={{ fontSize: 12, color: '#6B7280' }}>{f.from_code}</div></div>
-              <div style={{ flex: 1, textAlign: 'center', minWidth: 90 }}>
-                <div style={{ fontSize: 11, color: '#6B7280' }}>{f.duration}</div>
-                <div style={{ height: 1, background: '#D1D5DB', margin: '4px auto', maxWidth: 100 }} />
-                <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 50, background: f.stops === 'Non-stop' ? '#ECFDF5' : '#FFF7ED', color: f.stops === 'Non-stop' ? '#059669' : '#D97706' }}>{f.stops}{f.stop_code ? ` · ${f.stop_code}` : ''}</span>
-              </div>
-              <div style={{ textAlign: 'center', minWidth: 55 }}><div style={{ fontSize: 20, fontWeight: 700, color: '#1A1A2E' }}>{f.arr_time}</div><div style={{ fontSize: 12, color: '#6B7280' }}>{f.to_code}</div></div>
-              <div style={{ textAlign: 'right', minWidth: 110 }}>
-                <div style={{ fontSize: 22, fontWeight: 700, color: '#0057FF' }}>₹{f.price.toLocaleString()}</div>
-                <div style={{ fontSize: 11, color: '#6B7280' }}>per person</div>
-                <button onClick={() => handleBook(f)} style={{ marginTop: 8, padding: '7px 20px', borderRadius: 50, border: 'none', background: 'linear-gradient(135deg, #0057FF, #00B4D8)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Book Now →</button>
-              </div>
-            </div>
-          ))}
+          {/* Results List */}
+          <FlightResults flights={filteredFlights} />
         </div>
       </div>
     </div>
@@ -155,5 +217,9 @@ function SearchContent() {
 }
 
 export default function SearchPage() {
-  return <Suspense fallback={<div style={{ padding: 48, textAlign: 'center' }}>Loading...</div>}><SearchContent /></Suspense>
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-lg font-bold text-[#0A0F1E]">Loading your perfect flights...</div>}>
+      <SearchContent />
+    </Suspense>
+  )
 }

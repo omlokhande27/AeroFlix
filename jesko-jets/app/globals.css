@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-void:    #050505;
+  --color-obsidian:#0a0a0a;
+  --color-smoke:   #1a1a1a;
+  --color-ash:     #2e2e2e;
+  --color-silver:  #8a8a8a;
+  --color-pearl:   #e8e4de;
+  --color-ivory:   #f5f0e8;
+  --color-gold:    #c9a96e;
+  --color-gold-dim:#8a6f3e;
+}
+
+html {
+  background-color: var(--color-void);
+  color: var(--color-ivory);
+  scroll-behavior: auto; /* Lenis overrides this */
+}
+
+/* Prevent FOUC on canvas sections */
+canvas {
+  display: block;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--color-void); }
+::-webkit-scrollbar-thumb { background: var(--color-ash); border-radius: 2px; }
+
+/* Selection styling */
+::selection {
+  background: var(--color-gold);
+  color: var(--color-void);
+}
+
+/* Accessibility: reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  canvas { display: none; }
+  .sequence-fallback { display: block; }
+}
+
+/* ─── Booking Page Styles ─── */
+.book-page {
+  --b-primary: #0057FF;
+  --b-accent: #00CFFF;
+  --b-success: #00C48C;
+  --b-warning: #FFB800;
+  --b-error: #FF4C4C;
+  --b-dark: #0A0F2E;
+  --b-page: #FFFFFF;
+  --b-text: #1A1A2E;
+  --b-muted: #6B7280;
+  font-family: 'Inter', sans-serif;
+  background: var(--b-page);
+  color: var(--b-text);
+}
+
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 800px 100%;
+  animation: shimmer 1.5s infinite linear;
+  border-radius: 8px;
+}
+
+@keyframes slideUp {
+  from { max-height: 36px; opacity: 1; }
+  to { max-height: 0; opacity: 0; overflow: hidden; }
+}
+.alert-dismiss {
+  animation: slideUp 0.3s ease forwards;
+}
+
+@keyframes scaleCheck {
+  0% { transform: scale(0) rotate(-45deg); opacity: 0; }
+  60% { transform: scale(1.2) rotate(0deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+.confirm-check {
+  animation: scaleCheck 0.6s ease forwards;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-in-up {
+  animation: fadeInUp 0.5s ease forwards;
+}
